@@ -1887,3 +1887,69 @@ html[lang="my"] :is(.ace,.desk) :is(h1,h2,h3,.workspace-nav button) { line-heigh
   .desk .profit-export > header { grid-column: 1/-1; }
   .desk .profit-layout .report-detail { border-left: 1px solid var(--line); padding-left: 24px; }
 }
+
+.desk .receipt-actions {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px dashed #d6dfd9;
+}
+.desk .receipt-actions label,
+.desk .receipt-actions > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.desk .receipt-actions label { font-weight: 600; font-size: 14px; }
+.desk .receipt-actions select { padding: 8px; }
+.desk .receipt-actions > small { margin-top: 8px; }
+.desk .receipt-actions > div { margin-top: 16px; }
+.desk .receipt-actions .action { flex: 1 1 auto; }
+
+@page ace-ticket { margin: 0; }
+
+@media print {
+  .desk .receipt-actions, .desk:has(.slip) > :not(.body) { display: none !important; }
+  html:has(.slip), body:has(.slip), .desk:has(.slip), .desk .body:has(.slip) {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-height: 0;
+    height: auto;
+    width: 100%;
+    max-width: none;
+  }
+  html:has(.receipt-actions:is([data-paper="58"], [data-paper="80"])) { page: ace-ticket; }
+  .desk .slip:has([data-paper="58"]) { --print-width: 48mm; }
+  .desk .slip:has([data-paper="80"]) { --print-width: 72mm; }
+  .desk .slip:has(.receipt-actions:not([data-paper="auto"])) {
+    box-sizing: border-box;
+    max-width: var(--print-width);
+    margin: 0 auto;
+    padding: 3mm 0;
+    font-size: 9pt;
+    line-height: 1.45;
+    letter-spacing: normal;
+    font-variant-numeric: tabular-nums;
+  }
+  .desk .slip,
+  .desk .slip :is(small, p, h2, strong, span) { color: black; }
+  .desk .slip h2 { margin: 1mm 0; font-size: 12pt; line-height: 1.45; letter-spacing: normal; }
+  .desk .slip p { font-size: inherit; margin: 2mm 0; }
+  .desk .slip small { font-size: 8pt; line-height: 1.5; }
+  .desk .slip :is(.row, h2, p, small) { break-inside: avoid; }
+  .desk .slip .row {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 2mm 0;
+    gap: 1mm;
+    border-top: 1px dashed black;
+    font-size: inherit;
+    align-items: baseline;
+  }
+  .desk .slip .row span:first-child { flex: 1 1 22mm; min-width: 0; }
+  .desk .slip .row > :last-child { margin-left: auto; text-align: right; }
+  .desk .slip .lotus { display: none; }
+}

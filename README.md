@@ -66,6 +66,8 @@ sh scripts/start-local.sh
 
 Sign in at the store as the owner. Create products and receive stock through Purchases or enter the opening unit cost under Stock value. Earlier receipts keep their saved costs. Sign in separately as the cashier to record a sale. The source distribution excludes local inventory, photos uploaded to the database, user accounts and sales records.
 
+See the [pilot checklist](PILOT.md) for 58 mm and 80 mm receipt printing, scanner and cash drawer checks, concurrent checkout, recovery and rollout preparation.
+
 ## Development and verification
 
 - `frontend/pos` and `frontend/console` hold the two Next.js apps. Shared interface and money logic live in `packages/`.

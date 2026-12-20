@@ -6,6 +6,7 @@ import { clearDraft, trackDraft, useDraftGuard } from "./drafts";
 import { Closing } from "./closing";
 import { PhotoEditor, ProductPhoto, useFavorites } from "./product-display";
 import { useLanguage, LanguageSelect } from "./language";
+import { ReceiptActions } from "./receipt-actions";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import { Lotus, Mark, Riverside } from "./ornaments";
 import { session, SessionError, type Workspace } from "./session";
@@ -308,6 +309,8 @@ function Desk({
     return product.photo_version ? client.photoUrl(branch, product.id, product.photo_version) : undefined;
   }
   const [sale, receipt] = useState<Sale>();
+  const lookupInput = useRef<HTMLInputElement>(null);
+  const scanned = useRef(false);
   const receiptProfile =
     sale?.profile || (sale?.profile_id ? records?.profiles[sale.profile_id] : undefined);
   const paid = (n: number) => money(n, sale?.currency || "MMK");
@@ -581,6 +584,7 @@ function Desk({
     if (stockOutdated) return;
     const match = products.find((p) => p.barcode === query.trim().toUpperCase());
     if (!match) return warn(t("No matching barcode."));
+    scanned.current = true;
     change(match, 1);
     search("");
   }
@@ -947,6 +951,7 @@ function Desk({
     <form className="lookup" onSubmit={admin ? (e) => e.preventDefault() : scan}>
       {!admin && <Mark name="Search" />}
       <input
+        ref={lookupInput}
         type="search"
         value={query}
         onChange={(e) => { search(e.target.value); setPageSize(48); }}
@@ -1937,7 +1942,7 @@ function Desk({
                     {l.qty} × {paid(l.price)}
                   </small>
                 </span>
-                {paid(l.price * l.qty)}
+                <span>{paid(l.price * l.qty)}</span>
               </div>
             ))}
             {sale.promo && (
@@ -1957,7 +1962,7 @@ function Desk({
                 </>
               ) : (
                 <>
-                  {t("Cash")}
+                  {t("Cash")}{" "}
                   {paid(sale.cash)} ·{" "}
                   {sale.cash < sale.total
                     ? t("Due at sale ") + paid(sale.total - sale.cash)
@@ -1986,10 +1991,12 @@ function Desk({
             )}
             {notice && <div className="return-controls">{notice}</div>}
             {receiptProfile?.footer && <p>{receiptProfile.footer}</p>}
-            <button onClick={() => { if (canLeave()) receipt(undefined); }}>{t("Close")}</button>{" "}
-            <button className="action" onClick={() => window.print()}>
-              {t("Print receipt")}
-            </button>
+            <ReceiptActions close={() => {
+              if (!canLeave()) return;
+              receipt(undefined);
+              if (scanned.current && !admin) lookupInput.current?.focus();
+              scanned.current = false;
+            }} />
           </div>
         </div>
       )}

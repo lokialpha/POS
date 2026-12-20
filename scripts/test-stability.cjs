@@ -8,6 +8,7 @@ const { chromium } = require("playwright");
 const app = "http://127.0.0.1:3417";
 const branch = "main";
 const product = (id) => ({ id, name: "Tea " + id, stock: 1, price: 10000, barcode: id, category: "Drinks" });
+const tea = { ...product("tea"), barcode: "0007123", name: "Milk Tea · Jasmine & Brown Sugar", price: 1800, stock: 2 };
 const sale = {
   id: "receipt-ABCD1234", lines: JSON.stringify([{ ...product("A"), qty: 2 }]),
   created_at: "2026-06-01T00:00:00Z", currency: "THB", total: 20000, cash: 0,
@@ -82,7 +83,7 @@ async function setup(browser, role, mode) {
     if (endpoint === "/register") {
       if (mode === "refresh" && state.writes === 2) return respond({}, 503);
       return respond({
-        products: mode === "catalog"
+        products: mode === "printer" ? [tea] : mode === "catalog"
           ? Array.from({ length: 125 }, (_, i) => ({
               ...product(String(i)), category: "Shelf " + Math.floor(i / 5), stock: i === 124 ? state.stock : 1,
             }))
@@ -106,6 +107,13 @@ async function setup(browser, role, mode) {
       });
     }
     if (endpoint === "/sales/lookup") {
+      if (mode === "printer" && state.payload?.request_id === url.searchParams.get("request_id")) {
+        return respond({ sale: {
+          ...sale, id: "receipt-00002468", currency: "MMK", profile: { name: "Ace Market", footer: "Demo" },
+          lines: JSON.stringify([{ ...tea, qty: 2 }]), total: 3600, cash: state.payload.cash,
+          payment_method: "cash", payment_ref: null, transferred: 0,
+        } });
+      }
       if (mode === "catalog" && state.payload && state.payload.request_id === url.searchParams.get("request_id")) {
         return respond({ sale: {
           ...sale, lines: JSON.stringify([{ ...product("124"), qty: 1 }]),
@@ -504,6 +512,69 @@ async function checkShift(browser) {
   console.log("PASS mobile optional shift, opening float, counted cash and discrepancy guard");
 }
 
+async function checkScannerAndPrint(browser) {
+  const { context, page, state } = await setup(browser, "cashier", "printer");
+  const input = page.getByRole("searchbox");
+  await input.click();
+  const scan = async (barcode) => {
+    await page.keyboard.type(barcode);
+    await page.keyboard.press("Enter");
+  };
+  await scan("007123");
+  await page.getByText("No matching barcode.", { exact: true }).waitFor();
+  await input.fill("");
+  await scan("0007123");
+  await scan("0007123");
+  await scan("0007123");
+  await page.getByRole("alert").filter({ hasText: "Quantity exceeds availability or register limit." }).waitFor();
+  assert.equal(await input.inputValue(), "");
+  assert.equal(state.writes, 0);
+  await button(page, "Exact cash").click();
+  await button(page, "Complete sale").click();
+  const receipt = page.getByRole("dialog", { name: "Receipt" });
+  await receipt.waitFor();
+  assert.deepEqual(state.payload.items, [{ id: "tea", qty: 2, price: 1800 }]);
+  assert.equal(state.payload.cash, 3600);
+  assert.equal(state.writes, 1);
+  const paper = page.locator(".slip .receipt-actions select");
+  assert.equal(await paper.inputValue(), "auto");
+  await page.evaluate(() => { window.print = () => { document.body.dataset.printed = "yes"; }; });
+  await button(receipt, "Print receipt").click();
+  assert.equal(await page.locator("body").getAttribute("data-printed"), "yes");
+  for (const [width, printable] of [[58, 48], [80, 72]]) {
+    await paper.selectOption(String(width));
+    for (const lang of ["en", "my", "th"]) {
+      await page.locator("select.ace-language").selectOption(lang, { force: true });
+      await page.emulateMedia({ media: "print" });
+      await page.setViewportSize({ width: Math.round(width * 96 / 25.4), height: 880 });
+      const slip = page.locator(".slip");
+      const layout = await slip.evaluate(async (el) => {
+        await document.fonts.ready;
+        return {
+          mm: el.getBoundingClientRect().width * 25.4 / 96,
+          clipped: [el, ...el.querySelectorAll(".row, .row span, p")].some((row) => row.scrollWidth > row.clientWidth + 1),
+        };
+      });
+      assert.ok(Math.abs(layout.mm - printable) < 0.3, JSON.stringify(layout));
+      assert.equal(layout.clipped, false);
+      assert.equal(await paper.isVisible(), false);
+      assert.equal(await page.locator(".mast").isVisible(), false);
+      assert.match(await slip.innerText(), /3,600/);
+      const pdf = await page.pdf({ width: width + "mm", height: Math.ceil((await slip.boundingBox()).height * 25.4 / 96 + 5) + "mm", displayHeaderFooter: false });
+      assert.ok(pdf.length > 2000);
+      await page.emulateMedia({ media: "screen" });
+      await page.setViewportSize({ width: 1280, height: 900 });
+    }
+  }
+  await page.locator("select.ace-language").selectOption("en", { force: true });
+  await button(receipt, "Close").click();
+  assert.ok(await input.evaluate((el) => document.activeElement === el));
+  assert.equal(await page.evaluate(() => localStorage.getItem("ace.receipt.paper.v1")), "80");
+  assert.equal(state.writes, 1);
+  await context.close();
+  console.log("PASS keyboard scans, leading zeros, overstock, focus, single checkout, 58/80 mm receipts in three languages");
+}
+
 async function main() {
   const cwd = path.resolve(__dirname, "../frontend/pos");
   const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "3417"], {
@@ -529,6 +600,7 @@ async function main() {
     await checkCatalog(browser);
     await checkOperations(browser);
     await checkShift(browser);
+    await checkScannerAndPrint(browser);
     assert.deepEqual(failures, []);
   } finally {
     if (browser) await browser.close();

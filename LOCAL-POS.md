@@ -50,6 +50,10 @@ After a partial sync or a stock change in another tab for the same cashier, the 
 - QR and bank transfers share one case-insensitive reference per branch, including returned sales. Use letters, digits, periods, underscores, slashes or hyphens, up to 80 characters. A failed request does not prove the transfer failed. Check Sales and the payment provider before repeating a payment.
 - Ace POS records payment details only. It does not generate payment QR codes, verify deposits through bank APIs or move money. The Sales breakdown shows today's non-returned sales in Bangkok time, grouped by currency and tender. It excludes change and shows credit at checkout separately from later collections.
 
+## Receipt printers and scanners
+
+Select **Receipt paper** on a paid receipt to use the printer default or a 58 mm or 80 mm roll. Match the roll size in the print dialog. The selection is saved on this browser. A keyboard scanner should send Enter after the barcode. The browser does not directly open a cash drawer. See the [pilot checklist](PILOT.md) for hardware tests, multi-terminal checkout and deployment preparation.
+
 ## Barcode labels
 
 Open Labels from the management or warehouse dashboard. Search products and set quantities up to 300 labels per batch. The preview uses Code 128 and preserves the stored barcode, including leading zeros. Prices can be hidden. Use actual size (100%), turn off print headers and footers, then test one label before a large run. A4 uses 60 × 35 mm labels on plain paper. For rolls, match the selected 50 × 30 mm or 80 × 40 mm size in the printer driver. If the barcode does not fit, choose wider paper or a shorter product identifier.
@@ -124,9 +128,9 @@ pnpm --filter @pos/money test
 node scripts/validate-contracts.mjs
 ```
 
-With a current POS build, Playwright available to Node and Chromium available to Playwright, run `node scripts/test-stability.cjs`. It starts its own temporary frontend on port 3417, intercepts API requests with synthetic data and closes the browser and server afterwards. Set `CHROMIUM_PATH` for an existing Chromium executable if needed. The suite covers offline recovery, drafts, history and returns, category browsing, cash shortcuts, held sales, mobile checkout, owner charts, stock valuation, transfers, supplier returns, shift reconciliation and the profit workbook.
+With a current POS build, Playwright available to Node and Chromium available to Playwright, run `node scripts/test-stability.cjs`. It starts its own temporary frontend on port 3417, intercepts API requests with synthetic data and closes the browser and server afterwards. Set `CHROMIUM_PATH` for an existing Chromium executable if needed. The suite covers offline recovery, drafts, history and returns, category browsing, cash shortcuts, held sales, mobile checkout, owner charts, stock valuation, transfers, supplier returns, shift reconciliation, the profit workbook, keyboard scanner input and thermal receipt layouts in all three languages.
 
-The identity suite **replaces test fixtures in pos_test**. Run it only with explicit approval on a verified disposable stack with its own database, Redis, credentials and network. A database name alone does not establish isolation.
+The identity suite **replaces test fixtures in pos_test**. Run it only with explicit approval on a verified disposable stack with its own database, Redis, credentials and network. A database name alone does not establish isolation. The suite includes ConcurrentCheckoutTest, which starts two PHP workers through Symfony Process and checks that only one sale is committed for the last unit or a simultaneous retry.
 
 ```sh
 docker compose -f infra/compose.yaml --profile test build api test
