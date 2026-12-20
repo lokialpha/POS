@@ -1,0 +1,26 @@
+# Local editing overlay. It is not merged automatically.
+#
+# Secure runtime:
+#   docker compose -f infra/compose.yaml up -d --build
+#
+# Local development of the tenant API only:
+#   docker compose -f infra/compose.yaml -f infra/compose.dev.yaml up -d --build
+#
+# Rebuild the runtime image after login or platform code changes:
+#   docker compose -f infra/compose.yaml build
+#
+# This file bind-mounts the host API tree onto the tenant API service only.
+# Login and platform stay on the immutable runtime image. A read-only mount of
+# the same host directory would still execute whatever the writable service
+# saves, so those services are not mounted here.
+
+services:
+  api:
+    image: pos-api:dev
+    build:
+      context: ..
+      dockerfile: infra/docker/api/Dockerfile
+      target: dev
+    user: root
+    volumes:
+      - ../api:/var/www/html

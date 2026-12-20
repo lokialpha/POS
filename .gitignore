@@ -5,11 +5,34 @@
 /vendor
 .env
 .env.backup
+.env.*
+!.env.example
 .phpunit.result.cache
 docker-compose.override.yml
+/infra/compose.override.yml
+/infra/compose.override.yaml
 Homestead.json
 Homestead.yaml
 npm-debug.log
 yarn-error.log
 /.idea
 /.vscode
+
+# Nested application dependencies
+/api/vendor
+/api/node_modules
+/frontend/console/node_modules
+/frontend/pos/node_modules
+/packages/money/node_modules
+/packages/*/node_modules
+
+# Local generated database and test files
+/api/database/database.sqlite
+/api/.phpunit.result.cache
+
+# Local Docker secret files. Example files document paths only.
+/infra/secrets/*
+!/infra/secrets/.gitignore
+
+# Per-service local environment files. Examples are committed.
+/infra/env/*.env

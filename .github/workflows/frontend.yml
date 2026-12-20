@@ -1,0 +1,54 @@
+name: frontend
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.15.0
+          cache: pnpm
+
+      - name: Install workspace packages
+        run: pnpm install --frozen-lockfile --filter @pos/money --filter @pos/access --filter @pos/console --filter @pos/pos
+
+      - name: Typecheck money and lint frontends
+        run: |
+          pnpm --filter @pos/money typecheck
+          pnpm --filter @pos/pos --filter @pos/console lint
+          frontend/pos/node_modules/.bin/eslint --config frontend/pos/eslint.config.mjs packages/access/src
+
+      - name: Test money package
+        run: pnpm --filter @pos/money test
+
+      - name: Typecheck console
+        run: pnpm --filter @pos/console typecheck
+
+      - name: Build console
+        env:
+          NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:18081
+        run: pnpm --filter @pos/console build
+
+      - name: Typecheck POS
+        run: pnpm --filter @pos/pos typecheck
+
+      - name: Build POS
+        env:
+          NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:18080
+        run: pnpm --filter @pos/pos build
+
+      - name: Validate contracts
+        run: node scripts/validate-contracts.mjs

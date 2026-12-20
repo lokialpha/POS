@@ -1,0 +1,10 @@
+*
+!api
+!api/**
+api/.env
+api/.env.*
+!api/.env.example
+api/vendor
+api/node_modules
+api/storage/logs/**
+api/.phpunit.result.cache
