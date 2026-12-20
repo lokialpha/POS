@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pos.local/schemas/money-vectors.schema.json",
+  "title": "MoneyCalculationVectors",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mulDivHalfUp",
+    "calculatePercentage",
+    "calculateLineTotal",
+    "calculateTax",
+    "formatMoney"
+  ],
+  "properties": {
+    "mulDivHalfUp": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/mulDivCase" }
+    },
+    "calculatePercentage": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/percentageCase" }
+    },
+    "calculateLineTotal": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/lineCase" }
+    },
+    "calculateTax": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/taxCase" }
+    },
+    "formatMoney": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/formatCase" }
+    }
+  },
+  "$defs": {
+    "integerString": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "outcome": {
+      "type": "object",
+      "properties": {
+        "expected": { "type": "string", "minLength": 1 },
+        "error": { "type": "string", "minLength": 1 }
+      }
+    },
+    "mulDivCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["numerator", "multiplier", "divisor"],
+      "properties": {
+        "numerator": { "$ref": "#/$defs/integerString" },
+        "multiplier": { "$ref": "#/$defs/integerString" },
+        "divisor": { "$ref": "#/$defs/integerString" },
+        "expected": { "$ref": "#/$defs/integerString" },
+        "error": {
+          "type": "string",
+          "enum": ["DIVISION_BY_ZERO", "OVERFLOW"]
+        }
+      }
+    },
+    "percentageCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minor", "basisPoints"],
+      "properties": {
+        "minor": { "$ref": "#/$defs/integerString" },
+        "basisPoints": { "$ref": "#/$defs/integerString" },
+        "expected": { "$ref": "#/$defs/integerString" },
+        "error": { "type": "string", "enum": ["NEGATIVE_RATE", "OVERFLOW"] }
+      }
+    },
+    "lineCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unitMinor", "quantity"],
+      "properties": {
+        "unitMinor": { "$ref": "#/$defs/integerString" },
+        "quantity": { "$ref": "#/$defs/integerString" },
+        "expected": { "$ref": "#/$defs/integerString" },
+        "error": { "type": "string", "enum": ["NEGATIVE_QUANTITY", "OVERFLOW"] }
+      }
+    },
+    "taxCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["netMinor", "rateBasisPoints"],
+      "properties": {
+        "netMinor": { "$ref": "#/$defs/integerString" },
+        "rateBasisPoints": { "$ref": "#/$defs/integerString" },
+        "expected": { "$ref": "#/$defs/integerString" },
+        "error": { "type": "string", "enum": ["NEGATIVE_RATE", "OVERFLOW"] }
+      }
+    },
+    "formatCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minor", "currency"],
+      "properties": {
+        "minor": { "$ref": "#/$defs/integerString" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+        "expected": { "type": "string", "minLength": 1 },
+        "error": { "type": "string", "enum": ["UNKNOWN_CURRENCY"] }
+      }
+    }
+  }
+}

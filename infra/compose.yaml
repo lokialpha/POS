@@ -1,0 +1,378 @@
+# Local file-backed Compose secrets. These are not encrypted Docker Swarm secrets.
+# The default file runs the immutable runtime image and does not mount application source.
+#
+# Secure runtime:
+#   docker compose -f infra/compose.yaml up -d --build
+# Local tenant API editing (explicit; not loaded automatically):
+#   docker compose -f infra/compose.yaml -f infra/compose.dev.yaml up -d --build
+# Rebuild the runtime image:
+#   docker compose -f infra/compose.yaml build
+
+name: pos
+
+networks:
+  pos_internal:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+
+secrets:
+  app_tenant_password:
+    file: ./secrets/app_tenant_password
+  app_login_password:
+    file: ./secrets/app_login_password
+  app_superadmin_password:
+    file: ./secrets/app_superadmin_password
+  app_migrator_password:
+    file: ./secrets/app_migrator_password
+  login_assertion_secret:
+    file: ./secrets/login_assertion_secret
+  tenant_app_key:
+    file: ./secrets/tenant_app_key
+  platform_app_key:
+    file: ./secrets/platform_app_key
+  login_request_tenant_private:
+    file: ./secrets/login_request_tenant_private
+  login_request_tenant_public:
+    file: ./secrets/login_request_tenant_public
+  login_request_platform_private:
+    file: ./secrets/login_request_platform_private
+  login_request_platform_public:
+    file: ./secrets/login_request_platform_public
+  login_response_private:
+    file: ./secrets/login_response_private
+  login_response_public:
+    file: ./secrets/login_response_public
+  redis_admin_password:
+    file: ./secrets/redis_admin_password
+  redis_tenant_password:
+    file: ./secrets/redis_tenant_password
+  redis_login_password:
+    file: ./secrets/redis_login_password
+  redis_platform_password:
+    file: ./secrets/redis_platform_password
+
+x-runtime: &runtime
+  image: pos-api:runtime
+  build:
+    context: ..
+    dockerfile: infra/docker/api/Dockerfile
+    target: runtime
+  networks:
+    - pos_internal
+  user: www-data
+
+services:
+  postgres:
+    image: postgres:19.0
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    networks:
+      - pos_internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  redis:
+    image: redis:8.12.2-alpine
+    entrypoint: ["/bin/sh", "/usr/local/etc/redis/acl-entrypoint.sh"]
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - redis_data:/data
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - ./redis/acl-entrypoint.sh:/usr/local/etc/redis/acl-entrypoint.sh:ro
+      - ./redis/healthcheck.sh:/usr/local/etc/redis/healthcheck.sh:ro
+    secrets:
+      - redis_admin_password
+      - redis_tenant_password
+      - redis_login_password
+      - redis_platform_password
+    networks:
+      - pos_internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/usr/local/etc/redis/healthcheck.sh"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  api:
+    <<: *runtime
+    env_file:
+      - ./env/tenant.env
+    secrets:
+      - app_tenant_password
+      - tenant_app_key
+      - redis_tenant_password
+      - login_request_tenant_private
+      - login_response_public
+    environment:
+      APP_ROLE: tenant
+      APP_URL: http://127.0.0.1:18080
+      APP_KEY_FILE: /run/secrets/tenant_app_key
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: ${POSTGRES_DB}
+      DB_USERNAME: app_tenant
+      DB_PASSWORD: ""
+      DB_PASSWORD_FILE: /run/secrets/app_tenant_password
+      REDIS_USERNAME: tenant
+      REDIS_PASSWORD_FILE: /run/secrets/redis_tenant_password
+      SESSION_ENCRYPT: "true"
+      SANCTUM_STATEFUL_DOMAINS: 127.0.0.1:3101,127.0.0.1:18080
+      SESSION_COOKIE: pos_session
+      SESSION_CONNECTION: default
+      SESSION_PREFIX: "pos:tenant:session:"
+      CACHE_PREFIX: "pos:tenant:cache:"
+      LOGIN_AUDIENCE: tenant
+      LOGIN_REQUEST_PRIVATE_FILE: /run/secrets/login_request_tenant_private
+      LOGIN_RESPONSE_PUBLIC_FILE: /run/secrets/login_response_public
+      LOGIN_SERVICE_URL: http://login:8000
+    ports:
+      - "127.0.0.1:18080:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      login:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  login:
+    <<: *runtime
+    env_file:
+      - ./env/login.env
+    secrets:
+      - app_login_password
+      - redis_login_password
+      - login_request_tenant_public
+      - login_request_platform_public
+      - login_response_private
+    environment:
+      APP_ROLE: login
+      APP_URL: http://login:8000
+      DB_CONNECTION: pgsql_login
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: ${POSTGRES_DB}
+      DB_USERNAME: app_login
+      DB_PASSWORD: ""
+      LOGIN_DB_PASSWORD_FILE: /run/secrets/app_login_password
+      REDIS_USERNAME: login
+      REDIS_PASSWORD_FILE: /run/secrets/redis_login_password
+      CACHE_PREFIX: "pos:login:rate:"
+      LOGIN_RESPONSE_PRIVATE_FILE: /run/secrets/login_response_private
+      LOGIN_REQUEST_TENANT_PUBLIC_FILE: /run/secrets/login_request_tenant_public
+      LOGIN_REQUEST_PLATFORM_PUBLIC_FILE: /run/secrets/login_request_platform_public
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  platform:
+    <<: *runtime
+    env_file:
+      - ./env/platform.env
+    secrets:
+      - app_superadmin_password
+      - platform_app_key
+      - redis_platform_password
+      - login_request_platform_private
+      - login_response_public
+    environment:
+      APP_ROLE: platform
+      APP_URL: http://127.0.0.1:18081
+      APP_KEY_FILE: /run/secrets/platform_app_key
+      DB_CONNECTION: pgsql_platform
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: ${POSTGRES_DB}
+      DB_USERNAME: app_superadmin
+      DB_PASSWORD: ""
+      PLATFORM_DB_PASSWORD_FILE: /run/secrets/app_superadmin_password
+      REDIS_USERNAME: platform
+      REDIS_PASSWORD_FILE: /run/secrets/redis_platform_password
+      SESSION_ENCRYPT: "true"
+      SESSION_COOKIE: pos_platform_session
+      SESSION_CONNECTION: default
+      SESSION_PREFIX: "pos:platform:session:"
+      CACHE_PREFIX: "pos:platform:cache:"
+      SANCTUM_STATEFUL_DOMAINS: 127.0.0.1:3100,127.0.0.1:18081
+      LOGIN_AUDIENCE: platform
+      LOGIN_REQUEST_PRIVATE_FILE: /run/secrets/login_request_platform_private
+      LOGIN_RESPONSE_PUBLIC_FILE: /run/secrets/login_response_public
+      LOGIN_SERVICE_URL: http://login:8000
+    ports:
+      - "127.0.0.1:18081:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  migrate:
+    <<: *runtime
+    profiles: ["migrate"]
+    restart: "no"
+    env_file:
+      - ./env/migrate.env
+    secrets:
+      - app_migrator_password
+    environment:
+      APP_ENV: local
+      APP_ROLE: migrate
+      DB_CONNECTION: pgsql_migrator
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: ${POSTGRES_DB}
+      DB_USERNAME: app_migrator
+      DB_PASSWORD: ""
+      MIGRATOR_DB_PASSWORD_FILE: /run/secrets/app_migrator_password
+    command: ["php", "artisan", "migrate", "--force", "--no-interaction"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  login-test:
+    <<: *runtime
+    profiles: ["test"]
+    env_file:
+      - ./env/login.env
+    secrets:
+      - app_login_password
+      - redis_login_password
+      - login_request_tenant_public
+      - login_request_platform_public
+      - login_response_private
+    environment:
+      APP_ROLE: login
+      APP_NAME: pos-login-test
+      APP_URL: http://login-test:8000
+      DB_CONNECTION: pgsql_login
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: pos_test
+      DB_USERNAME: app_login
+      DB_PASSWORD: ""
+      LOGIN_DB_PASSWORD_FILE: /run/secrets/app_login_password
+      REDIS_USERNAME: login
+      REDIS_PASSWORD_FILE: /run/secrets/redis_login_password
+      CACHE_PREFIX: "pos:login:rate:test:"
+      CACHE_STORE: redis
+      REDIS_CLIENT: phpredis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      LOGIN_RESPONSE_PRIVATE_FILE: /run/secrets/login_response_private
+      LOGIN_REQUEST_TENANT_PUBLIC_FILE: /run/secrets/login_request_tenant_public
+      LOGIN_REQUEST_PLATFORM_PUBLIC_FILE: /run/secrets/login_request_platform_public
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  test:
+    image: pos-api:dev
+    build:
+      context: ..
+      dockerfile: infra/docker/api/Dockerfile
+      target: dev
+    profiles: ["test"]
+    restart: "no"
+    user: root
+    env_file:
+      - ./env/tenant.env
+    secrets:
+      - app_tenant_password
+      - app_login_password
+      - app_superadmin_password
+      - app_migrator_password
+      - tenant_app_key
+      - platform_app_key
+      - redis_tenant_password
+      - redis_login_password
+      - redis_platform_password
+      - login_request_tenant_private
+      - login_request_platform_private
+      - login_response_public
+    environment:
+      APP_ROLE: test
+      APP_ENV: testing
+      TEST_ROUTES: tenant
+      APP_KEY_FILE: /run/secrets/tenant_app_key
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: pos_test
+      DB_USERNAME: app_tenant
+      DB_PASSWORD: ""
+      DB_PASSWORD_FILE: /run/secrets/app_tenant_password
+      LOGIN_DB_USERNAME: app_login
+      LOGIN_DB_PASSWORD_FILE: /run/secrets/app_login_password
+      PLATFORM_DB_USERNAME: app_superadmin
+      PLATFORM_DB_PASSWORD_FILE: /run/secrets/app_superadmin_password
+      MIGRATOR_DB_USERNAME: app_migrator
+      MIGRATOR_DB_PASSWORD_FILE: /run/secrets/app_migrator_password
+      REDIS_USERNAME: tenant
+      REDIS_PASSWORD_FILE: /run/secrets/redis_tenant_password
+      SESSION_ENCRYPT: "true"
+      SANCTUM_STATEFUL_DOMAINS: 127.0.0.1:3101,127.0.0.1:18080
+      SESSION_COOKIE: pos_session
+      SESSION_CONNECTION: default
+      SESSION_PREFIX: "pos:tenant:session:"
+      CACHE_PREFIX: "pos:tenant:cache:"
+      CACHE_STORE: redis
+      REDIS_CLIENT: phpredis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      LOGIN_AUDIENCE: tenant
+      LOGIN_REQUEST_PRIVATE_FILE: /run/secrets/login_request_tenant_private
+      LOGIN_RESPONSE_PUBLIC_FILE: /run/secrets/login_response_public
+      LOGIN_SERVICE_URL: http://login-test:8000
+    networks:
+      - pos_internal
+    command: ["php", "vendor/bin/phpunit", "-c", "phpunit.pgsql.xml", "--group", "tenant"]
+    depends_on:
+      login-test:
+        condition: service_healthy
